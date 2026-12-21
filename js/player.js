@@ -4,8 +4,7 @@
 //   EMOM -> enchaînement automatique. Le temps pour passer d'un exercice à l'autre est compris dans le temps
 //   de l'exercice (pas de temporisation). Ordre personnel possible avant de démarrer (les Runs restent en place).
 // - Running : étape à la distance -> bouton « Fait » (temps réel mesuré = allure réelle) ; au temps -> automatique.
-// - Musculation : chaque série attend « Série faite » ; les repos s'enchaînent seuls. Le temps d'exercice
-//   n'est pas suivi : charges et répétitions réelles se corrigent dans le résumé.
+// - Musculation : écran par exercice ou par boucle, voir muscu.js.
 // - Décompte de 5 s avant le premier exercice (Hyrox, Running). Bips sur les 5 dernières secondes des décomptes.
 // - Annonces vocales (Hyrox, Running) au début de chaque étape, si activées dans Réglages.
 import { esc, fmtClock, fmtShortTime, uid, ymd } from './utils.js';
@@ -15,54 +14,10 @@ import {
 import { getExercise } from './store.js';
 import { applyOrder, canReorder, isCustomOrder, openOrderEditor } from './order.js';
 import * as Voice from './voice.js';
+import { openMuscuPlayer } from './muscu.js';
 
-// ---------------------------------------------------------------- Son
-let actx = null;
-function ensureAudio() {
-  try {
-    if (navigator.audioSession) navigator.audioSession.type = 'playback'; // iPhone : son même en mode silencieux (si supporté)
-  } catch { /* ignore */ }
-  if (!actx) {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    actx = new AC();
-  }
-  if (actx.state === 'suspended') actx.resume();
-  // "Déverrouille" l'audio sur iOS avec un son muet.
-  const b = actx.createBuffer(1, 1, 22050);
-  const s = actx.createBufferSource();
-  s.buffer = b;
-  s.connect(actx.destination);
-  s.start(0);
-}
-function beep(freq = 880, dur = 0.15, delay = 0, vol = 0.5) {
-  if (!actx) return;
-  const t = actx.currentTime + delay;
-  const o = actx.createOscillator();
-  const g = actx.createGain();
-  o.type = 'square';
-  o.frequency.value = freq;
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g);
-  g.connect(actx.destination);
-  o.start(t);
-  o.stop(t + dur + 0.02);
-}
-const tick = () => beep(660, 0.12, 0, 0.35);
-function goBeep() {
-  beep(1320, 0.55, 0, 0.55);
-  try { navigator.vibrate?.(400); } catch { /* ignore */ }
-}
-function alarm() {
-  beep(880, 0.18, 0);
-  beep(880, 0.18, 0.25);
-  beep(880, 0.18, 0.5);
-  beep(1320, 0.7, 0.8);
-  try { navigator.vibrate?.([300, 120, 300, 120, 600]); } catch { /* ignore */ }
-}
-const BEEP_SECONDS = 5;
+import { ensureAudio, tick, goBeep, alarm, BEEP_SECONDS } from './sound.js';
+
 const START_COUNTDOWN = 5;
 
 // ---------------------------------------------------------------- Construction des étapes
@@ -128,7 +83,7 @@ export function buildSteps(session, cat = catOf(session)) {
   let n = 0;
   steps.forEach((s) => { if (s.kind !== 'rest') s.no = ++n; });
   steps.total = n;
-  if (cat !== 'muscu' && steps.length) {
+  if (steps.length) {
     steps.unshift({ kind: 'prep', bi: steps[0].bi, block: steps[0].block, duration: START_COUNTDOWN, label: 'Départ' });
   }
   steps.total = n;
@@ -175,10 +130,11 @@ function spoken(s) {
  */
 export function openPlayer(session, opts = {}) {
   const cat = catOf(session);
+  if (cat === 'muscu') { openMuscuPlayer(session, opts); return; }
   let order = cat === 'hyrox' ? opts.order || null : null;
   let played = applyOrder(session, order);
   let steps = buildSteps(played, cat);
-  const useVoice = cat !== 'muscu' && opts.voice !== false;
+  const useVoice = opts.voice !== false;
   const root = document.getElementById('player-root');
   const el = document.createElement('div');
   el.className = `player cat-${cat}`;
@@ -279,10 +235,9 @@ export function openPlayer(session, opts = {}) {
       const base = { bi: s.bi, bid: s.block.id || '', label: s.label, sec: Math.round(sec) };
       if (s.kind === 'work') {
         const e = {
-          k: cat === 'muscu' ? 'set' : 'work', ...base, exerciseId: s.item.exerciseId || '', name: s.item.name, icon: s.item.icon || '',
+          k: 'work', ...base, exerciseId: s.item.exerciseId || '', name: s.item.name, icon: s.item.icon || '',
           mode: s.mode, value: s.value, load: s.load,
         };
-        if (cat === 'muscu') { e.tv = s.value; e.tl = s.load; }
         entries.push(e);
       } else if (s.kind === 'run') {
         entries.push({ k: 'run', ...base, rk: s.rk, name: s.name, by: s.by, distance: s.distance, time: s.time, pace: s.pace, round: s.round });
@@ -390,7 +345,7 @@ export function openPlayer(session, opts = {}) {
     if (a) act(a);
   });
 
-  const showClock = cat !== 'muscu';
+  const showClock = true;
   const top = () => `
     <div class="p-top">
       <button class="btn btn-icon" data-a="close" aria-label="Fermer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -404,7 +359,6 @@ export function openPlayer(session, opts = {}) {
     if (s.kind === 'prep') return 'Go →';
     if (isTimed(s)) return 'Passer →';
     if (s.kind === 'run') return 'Fait →';
-    if (cat === 'muscu') return 'Série faite ✔';
     return 'Suivant →';
   }
   const controls = (s) => `
@@ -437,9 +391,7 @@ export function openPlayer(session, opts = {}) {
     if (!st.started) {
       const reorder = cat === 'hyrox' && canReorder(session);
       const custom = reorder && isCustomOrder(session, order);
-      const hint = cat === 'muscu'
-        ? 'Appuie sur « Série faite » après chaque série : le repos démarre tout seul. Tu corrigeras charges et répétitions réelles à la fin.'
-        : cat === 'running'
+      const hint = cat === 'running'
           ? 'Gardez le son activé. Les étapes au temps et les repos s’enchaînent seuls ; une étape à la distance se termine avec « Fait » (ton temps réel donne ton allure).'
           : 'Gardez le son activé. Les exercices au temps et les repos s’enchaînent seuls ; pour les autres, appuyez sur « Suivant ».';
       el.innerHTML = `${top()}
@@ -450,7 +402,7 @@ export function openPlayer(session, opts = {}) {
           <hr class="p-rule">
           ${custom ? '<div><span class="pill solid">ORDRE PERSO</span></div>' : ''}
           <div class="p-items">${readyItems()}</div>
-          <p class="small muted">${hint}${cat !== 'muscu' ? ' Un décompte de 5 s précède le premier exercice.' : ''}</p>
+          <p class="small muted">${hint} Un décompte de 5 s précède le premier exercice.</p>
         </div>
         <div class="p-controls" style="grid-template-columns:${reorder ? '1fr 1.6fr' : '1fr'}">
           ${reorder ? '<button class="btn" data-a="order">Mon ordre</button>' : ''}
@@ -495,12 +447,12 @@ export function openPlayer(session, opts = {}) {
         <div class="p-next">Ensuite : <b>${esc(stepShort(next))}</b></div>`;
     } else if (s.kind === 'work') {
       const blockTitle = b.type === 'sets' ? 'SÉRIES' : blockHeader(b);
-      const cap = (b.format === 'rounds' || b.format === 'fortime') && Number(b.timeCap) > 0 && cat !== 'muscu' ? Number(b.timeCap) * 60 : 0;
-      const hasBlockClock = cat !== 'muscu' && b.type !== 'sets' && (b.format === 'rounds' || b.format === 'fortime');
+      const cap = (b.format === 'rounds' || b.format === 'fortime') && Number(b.timeCap) > 0 ? Number(b.timeCap) * 60 : 0;
+      const hasBlockClock = b.type !== 'sets' && (b.format === 'rounds' || b.format === 'fortime');
       const ex = getExercise(s.item.exerciseId);
       const img = ex?.image ? `<img class="p-ex-img" src="${ex.image}" alt="">` : `<span style="font-size:56px">${esc(s.item.icon || '')}</span>`;
       const l = loadText(s.load);
-      const timer = cat === 'muscu' && s.mode !== 'time' ? '' : `<div class="p-timer ${s.mode === 'time' ? '' : 'small'}" data-timer></div>`;
+      const timer = `<div class="p-timer ${s.mode === 'time' ? '' : 'small'}" data-timer></div>`;
       body = `
         <div class="p-label"><span class="outline p-stepno">${String(s.no).padStart(2, '0')}</span><span class="title-caps" style="text-align:right">${esc(blockTitle)}<br><span class="muted small">${esc(s.label)}</span></span></div>
         <hr class="p-rule">
@@ -559,7 +511,7 @@ export function openPlayer(session, opts = {}) {
     const b = s.block;
 
     // Chrono de bloc + time cap (Rounds / For time)
-    if (cat !== 'muscu' && b.type === 'wod' && (b.format === 'rounds' || b.format === 'fortime') && st.blockStart[s.bi] != null && s.kind !== 'prep') {
+    if (b.type === 'wod' && (b.format === 'rounds' || b.format === 'fortime') && st.blockStart[s.bi] != null && s.kind !== 'prep') {
       const be = (clockNow() - st.blockStart[s.bi]) / 1000;
       const blEl = el.querySelector('[data-block]');
       if (blEl) blEl.textContent = `BLOC ${fmtClock(be)}`;
