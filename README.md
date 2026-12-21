@@ -18,11 +18,13 @@ Application web installable (PWA), gratuite, utilisable sur PC (Edge / Chrome) e
     d'un exercice à l'autre compte dans l'exercice) ; **Mon ordre** avant de démarrer pour faire les stations dans un
     autre ordre (matériel occupé) sans toucher à la séance commune — les Runs restent à leur place ;
   - Running : étape à la distance terminée par « Fait » (temps réel = allure réelle), étape au temps automatique ;
-  - Musculation : « Série faite » après chaque série, le repos démarre seul ; le temps d'exercice n'est pas suivi ;
+  - Musculation : un écran par exercice (toutes ses séries) ou par boucle (tour par tour). On coche chaque série
+    faite et le repos démarre seul ; reps et charges sont pré-remplies et se modifient sur la ligne. Une série au
+    temps (gainage) a son décompte. « Liste » permet de changer d'exercice ; seul le repos est chronométré ;
   - annonces vocales (Hyrox et Running), réglables dans Réglages.
 - **Résultats** : moyennes d'abord, puis temps regroupés par exercice (Run 1, Run 2…) avec barres et écart à la moyenne,
-  temps total avec et sans repos ; en musculation, séries, répétitions et charge moyenne réellement faites (corrigées dans
-  le résumé). Ressenti (RPE 1-10 + commentaire), affiche PNG. Les valeurs se corrigent avant ou après l'enregistrement.
+  temps total avec et sans repos ; en musculation, séries, répétitions et charge moyenne réellement faites (saisies
+  pendant la séance, corrigeables dans le résumé). Ressenti (RPE 1-10 + commentaire), affiche PNG. Les valeurs se corrigent avant ou après l'enregistrement.
 - **Historique** (visible par soi seul) :
   - *par séance* : temps total, allure, charges, temps moyen d'un exercice…, avec repère « Δ » quand la séance a été
     modifiée entre deux passages ;
@@ -141,7 +143,9 @@ puis ouvrir <http://localhost:8080>.
 | `js/app.js` | écrans : connexion, planning, séances, éditeur, exercices, réglages |
 | `js/store.js` | données locales, règle « futur uniquement », export / import |
 | `js/sync.js` | comptes et synchro Firebase |
-| `js/player.js` | mode séance (chrono, enchaînements, alarmes, mesure des temps) |
+| `js/player.js` | mode séance Hyrox et Running (chrono, enchaînements, mesure des temps) |
+| `js/muscu.js` | mode séance musculation (écran par exercice ou par boucle, séries à cocher, repos) |
+| `js/sound.js` | bips et alarmes du mode séance |
 | `js/order.js` | « Mon ordre » : ordre personnel des stations Hyrox |
 | `js/voice.js` | annonces vocales |
 | `js/analytics.js` | calculs : regroupements, moyennes, allures, musculation, versions, progression, bilan |
